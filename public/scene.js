@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DIRS } from './config.js';
 import { boardTexture, pathColor, makePiece, animatePiece, makeDecor } from './chess.js';
+import { placeExits } from './layout.js';
 
 const A = '/assets/';
 const HALF = 4.5;                 // room is 9x9 tiles, 1 unit = one 80px tile
@@ -168,8 +169,8 @@ export class RoomScene {
       const vert = ex === 'up' || ex === 'down';
       b.className = 'exit' + (d && (!d.dz || vert) ? '' : ' side'); b.textContent = d ? d.zh + (ex === 'up' ? ' ↑' : ex === 'down' ? ' ↓' : '') : ex; b.title = ex;
       b.onclick = () => this.h.exit(ex);
-      if (d && !d.dz) b._pos = new THREE.Vector3(d.dx * (HALF - 0.35), 0.02, d.dy * (HALF - 0.35));
-      else if (vert) b._pos = STAIRS[ex].clone().setY(ex === 'up' ? 0.55 : 0.05);
+      if (d && !d.dz) { b._pos = new THREE.Vector3(d.dx * (HALF - 0.35), 0.02, d.dy * (HALF - 0.35)); b._out = [d.dx, d.dy * Math.sin(PITCH)]; }
+      else if (vert) { b._pos = STAIRS[ex].clone().setY(ex === 'up' ? 0.55 : 0.05); b._out = [0, ex === 'up' ? -1 : 1]; }
       (b._pos ? this.overlay : document.getElementById('sideExits')).append(b); this.exitBtns.push(b);
     }
     // scenery sprites: seeded so a room always looks the same
@@ -263,9 +264,32 @@ export class RoomScene {
     return m;
   }
 
-  project(v, el, dy = 0) {
-    const p = v.clone().project(this.camera), w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    el.style.transform = `translate(-50%, -100%) translate(${(p.x + 1) / 2 * w}px, ${(1 - p.y) / 2 * h + dy}px)`;
+  toScreen(x, y, z) {
+    const p = new THREE.Vector3(x, y, z).project(this.camera);
+    return [(p.x + 1) / 2 * this.canvas.clientWidth, (1 - p.y) / 2 * this.canvas.clientHeight];
+  }
+
+  // name tags sit above their owner; exit buttons then take a free spot near their edge of the room
+  layout() {
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight, busy = [];
+    const piece = (x, z, h) => { const r = Math.max(0.35, h * 0.3), [x0, y0] = this.toScreen(x - r, h, z), [x1, y1] = this.toScreen(x + r, 0, z); busy.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }); };
+    // you count where you end up (the centre), so the buttons hold still while you walk in
+    if (this.player) piece(0, 0, this.player.height * (this.player.fixed ? 1 : this.k || 1));
+    for (const t of this.things) {
+      const [x, y] = this.toScreen(t.pos.x, (t.h || 1) + 0.15, t.pos.z), w = t.label.offsetWidth, h = t.label.offsetHeight;
+      t.label.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
+      busy.push({ x: x - w / 2, y: y - h, w, h }); piece(t.pos.x, t.pos.z, t.h || 1);
+    }
+    const o = this.canvas.getBoundingClientRect();
+    for (const el of this.panels ||= ['#target', '.mapbox'].map(s => document.querySelector(s))) {      // what floats over the scene
+      const r = el?.getBoundingClientRect(); if (r?.width) busy.push({ x: r.x - o.x, y: r.y - o.y, w: r.width, h: r.height });
+    }
+    const btns = this.exitBtns.filter(b => b._pos);
+    const want = btns.map(b => { const [x, y] = this.toScreen(b._pos.x, b._pos.y, b._pos.z); return { x, y, dx: b._out[0], dy: b._out[1], w: b.offsetWidth, h: b.offsetHeight }; });
+    const key = JSON.stringify([W, H, want, busy], (k, v) => typeof v === 'number' ? Math.round(v) : v);
+    if (key === this.exitKey && btns.every(b => b._set)) return;
+    this.exitKey = key;
+    placeExits(want, busy, W, H).forEach((r, i) => { btns[i].style.transform = `translate(${Math.round(r.x)}px, ${Math.round(r.y)}px)`; btns[i]._set = true; });
   }
 
   tick() {
@@ -278,8 +302,7 @@ export class RoomScene {
       this.player.root.position.copy(w.from).multiplyScalar(1 - k);
       if (k >= 1) { this.walk = null; this.player.root.rotation.y = 0; this.play(this.player, 'idle'); }
     }
-    for (const t of this.things) this.project(new THREE.Vector3(t.pos.x, (t.h || 1) + 0.15, t.pos.z), t.label);
-    for (const b of this.exitBtns) if (b._pos) this.project(b._pos, b, 12);
+    this.layout();
     this.renderer.render(this.scene, this.camera);
   }
 }

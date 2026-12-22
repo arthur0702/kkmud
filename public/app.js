@@ -45,9 +45,26 @@ function menu(t, el) {
   pop.style.top = Math.min(v.height - pop.offsetHeight - 4, r.bottom - v.top + 3) + 'px';
 }
 addEventListener('click', () => { pop.hidden = true; });
+
+// ------------------------------------------------------------------ toolbar: the "more" menu holds what is seldom needed
+const more = $('more');
+function showMore(on) { more.hidden = !on; $('moreBtn').setAttribute('aria-expanded', on); }
+$('moreBtn').onclick = () => showMore(more.hidden);
+addEventListener('click', e => { if (!more.hidden && !more.contains(e.target) && e.target !== $('moreBtn')) showMore(false); });
+// while recording or playing, that button (stop, progress) comes out onto the toolbar
+for (const id of ['recBtn', 'macroBtn']) {
+  const b = $(id);
+  b.addEventListener('click', () => showMore(false));
+  new MutationObserver(() => {
+    const out = b.classList.contains('rec');
+    if (out && b.parentElement === more) $('moreBtn').before(b);
+    else if (!out && b.parentElement !== more) id === 'recBtn' ? more.insertBefore(b, more.querySelector('#macroBtn, #demo')) : $('demo').before(b);
+  }).observe(b, { attributes: true, attributeFilter: ['class'] });
+}
 // Esc closes the click menu, then the open panels (inventory, shop, board); dialogs close themselves
 addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (!more.hidden) { showMore(false); $('moreBtn').focus(); return; }
   if (!pop.hidden) { pop.hidden = true; return; }
   if (['board', 'inv', 'shop'].every(p => $(p).hidden)) { unlockTarget(); return; }
   if (!$('board').hidden) $('boardClose').click();
