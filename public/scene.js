@@ -219,7 +219,7 @@ export class RoomScene {
       next.push(cur);
     }
     for (const old of keep.values()) { this.dispose(old.actor); old.label.remove(); }
-    this.things = next;
+    this.things = next; this.setTarget(this.targetUid);
     for (const cur of next) {
       if (cur.actor || cur.loading) continue;
       cur.loading = true;
@@ -244,10 +244,13 @@ export class RoomScene {
     this.overlay.append(el); return el;
   }
 
-  // the living thing with this name (first one still standing)
+  // the locked target's name tag stands out
+  setTarget(uid) { this.targetUid = uid; for (const x of this.things) x.label.classList.toggle('locked', uid != null && x.key === uid); }
+
+  // the living thing with this name: the locked target if it has that name, else the first one still standing
   find(name) {
     const alive = this.things.filter(x => !x.dead && x.t.kind !== 'item' && x.t.kind !== 'corpse');
-    return alive.find(x => x.t.name === name) || alive.find(x => name && (x.t.name.includes(name) || name.includes(x.t.name)));
+    return alive.find(x => x.t.uid === this.targetUid && x.t.name === name) || alive.find(x => x.t.name === name) || alive.find(x => name && (x.t.name.includes(name) || name.includes(x.t.name)));
   }
 
   // ev: {type:'attack', target, hit} | {type:'mobAttack', who, hit} | {type:'die', who} | {type:'cond', who, pct}

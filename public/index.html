@@ -36,6 +36,13 @@
   .tag:hover { border-color: var(--accent); }
   .tag.corpse { color: #d9c7a8; }
   .tag.hurt { background: linear-gradient(90deg, #7a1f1fd0 var(--hp, 100%), #000a var(--hp, 100%)); }
+  .tag.locked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  #target { position: absolute; z-index: 3; top: 8px; left: 50%; transform: translateX(-50%); width: min(260px, calc(100% - 12px)); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+            padding: 5px 8px; background: #171a1fe6; border: 1px solid var(--accent); border-radius: 7px; }
+  #tgName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfe3ff; } #target.monster #tgName { color: #ff9a8f; }
+  #tgRef { flex: 1; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tgClose { padding: 0 6px; border: 0; background: transparent; color: var(--dim); }
+  #tgHp { flex: 1 0 100%; } #target .acts { display: flex; gap: 4px; width: 100%; } #target .acts button { flex: 1; padding: 2px 4px; white-space: nowrap; }
   .tag.dead { color: #8791a0; text-decoration: line-through; }
   #menu { position: absolute; z-index: 5; display: flex; gap: 4px; padding: 4px; background: #171a1fee; border: 1px solid var(--accent); border-radius: 7px; box-shadow: 0 4px 14px #000a; }
   #menu button { white-space: nowrap; }
@@ -95,6 +102,7 @@
   #idList div:hover { background: #ffffff14; }
   #idList b { color: #ffd75e; font-weight: normal; min-width: 2.2em; }
   #idList .greet { border-top: 1px solid var(--line); margin-top: 2px; } #idList .greet span { color: #8ab8ff; }
+  #idList .locked { background: #e0a23c2e; }
   #idList .me span { color: #9fe6a8; } #idList .monster span { color: #ff9a8f; } #idList .item span, #idList .corpse span { color: #c9b98f; }
   #idList i { color: var(--dim); font-style: normal; overflow: hidden; text-overflow: ellipsis; max-width: 9em; }
   .bar { position: relative; height: 15px; background: #0009; border: 1px solid #fff2; border-radius: 4px; overflow: hidden; }
@@ -164,6 +172,7 @@
   ::-webkit-scrollbar { width: 9px; } ::-webkit-scrollbar-thumb { background: #3a404b; border-radius: 5px; }
   @media (max-width: 1100px) { header > b { display: none; } header { gap: 7px; padding: 5px 10px; } }
   @media (max-width: 860px) { body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1.6fr) minmax(0, 1fr); } .view { border-right: 0; border-bottom: 1px solid var(--line); } }
+  @media (max-width: 560px) { #target .acts { display: none; } }     /* the name tag's menu has the same actions */
 </style>
 <script type="importmap">
 { "imports": { "three": "/assets/viewer/vendor/three/build/three.module.js", "three/addons/": "/assets/viewer/vendor/three/examples/jsm/" } }
@@ -200,7 +209,12 @@
         <div class="bar" id="mp" hidden><i></i><span></span></div>
       </div>
     </div>
-    <div class="stage"><canvas id="gl"></canvas><div id="overlay"></div></div>
+    <div class="stage"><canvas id="gl"></canvas><div id="overlay"></div>
+      <div id="target" hidden>
+        <b id="tgName"></b><code id="tgRef"></code><button id="tgClose" title="解除鎖定（Esc）">✕</button>
+        <div class="bar" id="tgHp" title="依戰鬥訊息估計"><i></i><span></span></div>
+        <div class="acts"><button id="tgKill" title="送出 kill #t">攻擊</button><button id="tgCon" title="送出 consider #t">戰力評估</button><button id="tgLook" title="送出 look #t">查看</button></div>
+      </div></div>
     <div class="mapbox"><canvas id="map" width="168" height="168"></canvas><div id="mapInfo"></div><div id="sideExits"></div></div>
   </div>
   <div id="menu" hidden></div>

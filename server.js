@@ -166,8 +166,8 @@ http.createServer(async (req, res) => {
     if (post && url === '/api/connect') { s.connect(true); return json(res, { ok: true }); }
     if (post && url === '/api/disconnect') { s.disconnect(); return json(res, { ok: true }); }
     if (post && url === '/api/send') return json(res, { ok: s.userSend(String(d.text ?? '').replace(/[\r\n]/g, '').slice(0, 2000)) });
-    if (post && url === '/api/ids') {                          // the page's #0..#14 list, so triggers and quick buttons can use #n too
-      const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => /^\d{1,2}$/.test(k) && typeof v === 'string').map(([k, v]) => [k, str(v, 60)]));
+    if (post && url === '/api/ids') {                          // the page's #0..#14 list and the locked target (t), so triggers and quick buttons can use #n too
+      const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => /^(\d{1,2}|t)$/.test(k) && typeof v === 'string').map(([k, v]) => [k, str(v, 60)]));
       s.setIds(clean(d.ids), clean(d.names)); return json(res, { ok: true });
     }
     if (url === '/api/names') return json(res, Object.fromEntries(names.book));

@@ -19,7 +19,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     triggers: [{ enabled: true, pattern: '死了。', regex: false, commands: 'gc', cooldown: 1 }, { enabled: true, pattern: '^洪水 (\\d+)$', regex: true, commands: 'echo %1', cooldown: 0.2 },
       { enabled: true, pattern: '很熱情地對你打招呼', regex: false, commands: 'cast bless on #99', cooldown: 0.2 }],
     timers: [{ enabled: true, every: 5, commands: 'hp' }],
-    quick: [{ label: '看看', commands: 'look;#wait 200;hp' }, { label: '撿屍', commands: 'gc' }, { label: '看一號', commands: 'look #1' }, ...Array(7).fill({}), { label: 'x', commands: 'extra' }, { label: 'y', commands: 'extra' }] });
+    quick: [{ label: '看看', commands: 'look;#wait 200;hp' }, { label: '撿屍', commands: 'gc' }, { label: '看一號', commands: 'look #1' }, { label: '打', commands: 'kill #t' }, ...Array(6).fill({}), { label: 'x', commands: 'extra' }, { label: 'y', commands: 'extra' }] });
   const s = prof.id;
   check('profile saved without exposing the password', prof.hasPassword === true && prof.password === undefined);
   check('quick buttons: always exactly ten slots', prof.quick.length === 10 && prof.quick[0].label === '看看' && !JSON.stringify(prof.quick).includes('extra'));
@@ -62,6 +62,13 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   await post('/api/ids', { s, ids: { 0: 'tester', 1: 'guard' }, names: { 0: '你自己', 1: '城門衛兵' } });
   await post('/api/quick', { s, n: 2 }); await sleep(400);
   check('quick button "look #1" uses the page\'s id list', got().at(-1) === 'look guard', got().at(-1));
+
+  // #t = the target locked in the page
+  await post('/api/quick', { s, n: 3 }); await sleep(300);
+  check('"#t" without a target: skipped, not sent', !got().some(x => x.includes('#t')) && stream().includes('還沒有鎖定目標'));
+  await post('/api/ids', { s, ids: { 0: 'tester', 1: 'guard', t: 'guard 2' }, names: {} });
+  await post('/api/quick', { s, n: 3 }); await sleep(300);
+  check('quick button "kill #t" uses the locked target', got().at(-1) === 'kill guard 2', got().at(-1));
 
   const before = got().filter(x => x === 'get all from corpse').length;
   await post('/api/send', { s, text: 'die' }); await sleep(500);

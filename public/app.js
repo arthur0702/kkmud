@@ -6,6 +6,7 @@ import { initMap } from './mapview.js';
 import { initMacro } from './macro.js';
 import { MudParser, hash, shopLine, dirOf, isItem } from './parser.js';
 import { DECOR_WORDS } from './chess.js';
+import { Target, isLiving, refsOf, usesTarget, fillTarget } from './target.js';
 import { PARSER, DIRS, DEFAULT_TERRAIN, MONSTERS, PEOPLE, PEOPLE_DEFAULT, FEMALE, ITEMS, ACTIONS, CORPSE, CORPSE_MODEL, ROOM_WORD, ROOM_VERBS, SHOP, INVENTORY, BOARD, SPELL_VOICE, DEMO, DEMO_CMD } from './config.js';
 
 const $ = id => document.getElementById(id);
@@ -20,6 +21,8 @@ scene.setStyle(store.get('style', 'chess'));      // before the replayed output 
 const pop = $('menu');
 function menu(t, el) {
   pop.textContent = '';
+  if (isLiving(t)) lockTarget(t);                        // clicking a creature also makes it the target (#t)
+  const ref = refsOf(room?.things || []).get(t) || t.id;  // the second guard is "guard 2", not "guard"
   if (isBoard(t)) {                                      // a message board opens its panel
     const b = document.createElement('button'); b.textContent = '看留言'; b.title = `送出 ${BOARD.list.replace('{id}', t.id || 'board')}`;
     b.onclick = e => { e.stopPropagation(); pop.hidden = true; openBoard(t); };
@@ -27,8 +30,8 @@ function menu(t, el) {
   }
   for (const [label, tpl] of ACTIONS[t.kind] || ACTIONS.item) {
     if (!t.id && tpl.includes('{id}')) continue;
-    const b = document.createElement('button'); b.textContent = label; b.title = tpl.replace('{id}', t.id);
-    b.onclick = e => { e.stopPropagation(); pop.hidden = true; command(tpl.replace('{id}', t.id)); input.focus(); };
+    const b = document.createElement('button'); b.textContent = label; b.title = tpl.replace('{id}', ref);
+    b.onclick = e => { e.stopPropagation(); pop.hidden = true; command(tpl.replace('{id}', ref)); input.focus(); };
     pop.append(b);
   }
   if (!pop.children.length) {                            // arrived after the last look, so its id is not known yet
@@ -46,6 +49,7 @@ addEventListener('click', () => { pop.hidden = true; });
 addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
   if (!pop.hidden) { pop.hidden = true; return; }
+  if (['board', 'inv', 'shop'].every(p => $(p).hidden)) { unlockTarget(); return; }
   if (!$('board').hidden) $('boardClose').click();
   $('inv').hidden = true; $('shop').hidden = true;
 });
@@ -95,6 +99,7 @@ function sys(msg) { if (line && line.textContent) newLine(); const keep = sgr; s
 let room = null, thingTimer = 0;
 const parser = new MudParser({
   room(r, moved) {
+    target.room(!moved && room?.sig === r.sig); drawTarget();
     room = r;
     r.decor = decorFor(r.name + r.desc, r.terrain, r.name + r.exits.join());
     r.decorChess = decorWords(r.name + r.desc, r.terrain);
@@ -116,10 +121,12 @@ const parser = new MudParser({
     // "( 你受了幾處傷 ... )": the server describes you too; between "hp" commands the bar follows that description
     if (ev.type === 'cond' && /^[你妳]$/.test(ev.who)) { selfCondition(ev.pct); return; }
     const hit = scene.act(ev);
+    if (ev.type === 'cond' && target.locked && (hit ? hit.t.uid === target.uid : ev.who === target.name)) { target.pct = ev.pct; drawTarget(); }
     if (ev.type !== 'die' || !room) return;
     // let the death animation play, then leave a corpse where the creature stood
     const i = hit ? room.things.indexOf(hit.t) : room.things.findIndex(t => t.name === ev.who && t.kind !== 'corpse' && t.kind !== 'item');
     if (i < 0) return;
+    room.things[i].dead = true; drawIds();                    // at once, so "#t" cannot reach the next creature of the same name
     const here = room;
     setTimeout(() => {
       if (room !== here || !here.things[i]) return;
@@ -389,12 +396,30 @@ const HISTORY_KEY = 'history.' + sid, HISTORY_MAX = 300;
 const input = $('cmd'), history = store.get(HISTORY_KEY, []).filter(x => typeof x === 'string').slice(-HISTORY_MAX); let hi = history.length;
 function command(text, fromMacro = false) {
   if (!connected) { sys('尚未連線'); return Promise.resolve(); }
+  if (!echoOff && usesTarget(text) && !target.ref) { sys(target.locked ? `還不知道${target.name}的 id，先查看四周` : '還沒有鎖定目標（點人物或怪物的名牌），#t 無法使用'); return Promise.resolve(); }
   if (!fromMacro && !echoOff) macro.note(text);        // recorded as typed: "#1" stays "#1" and is looked up again on playback
   return post('/api/send', { text: expandIds(text) }).catch(() => sys('送出失敗'));
 }
 // ------------------------------------------------------------------ recorder: commands and their timing, played back with the same gaps
 const macro = initMacro({ store, sid, sys, send: t => command(t, true), canSend: () => connected && !echoOff });
 addEventListener('kk:quick', e => { if (!echoOff) macro.note(e.detail); });   // quick buttons are sent by the proxy
+
+// ------------------------------------------------------------------ locked target: "#t" in commands, health shown above the scene
+const target = new Target();
+function lockTarget(t) { if (target.lock(t, room?.things || [])) drawIds(); }
+function unlockTarget() { if (!target.locked) return; target.clear(); drawIds(); }
+function drawTarget() {
+  const on = target.locked, known = target.pct != null;
+  $('target').hidden = !on; scene.setTarget(target.uid);
+  if (!on) return;
+  $('target').className = target.kind;
+  $('tgName').textContent = target.name; $('tgName').title = `${target.name}（${target.ref || '名稱未知，先查看四周'}）`;
+  $('tgRef').textContent = target.ref || '?';
+  $('tgHp').firstElementChild.style.width = (known ? target.pct : 0) + '%';
+  $('tgHp').lastElementChild.textContent = known ? `約 ${target.pct}%` : '血量未知';
+}
+for (const [id, cmd] of [['tgKill', 'kill #t'], ['tgCon', 'consider #t'], ['tgLook', 'look #t']]) $(id).onclick = () => { command(cmd); input.focus(); };
+$('tgClose').onclick = () => { unlockTarget(); input.focus(); };
 
 // ------------------------------------------------------------------ id list: #0 = you, #1.. = what is in the room (people first, then things)
 const ID_MAX = 15, GREET = 99;
@@ -403,13 +428,12 @@ let myId = '', idRefs = {}, idSig = '';
 const idVars = store.get('idvars.' + sid, {});
 function idEntries() {
   const out = [{ ref: myId || 'me', name: '你自己', kind: 'me' }];
-  const things = room?.things || [], seen = {};
-  // the MUD counts same-id things in the order it lists them: the second guard is "guard 2"
+  const things = room?.things || [];
   for (const t of things) if (!t.id && t.kind !== 'item' && t.kind !== 'corpse') t.id = idOfName(t.name);      // walked in earlier: the id may be known by now
-  const refs = things.map(t => { if (!t.id) return null; seen[t.id] = (seen[t.id] || 0) + 1; return seen[t.id] > 1 ? `${t.id} ${seen[t.id]}` : t.id; });
+  const refs = refsOf(things);
   const rank = t => (t.kind === 'person' || t.kind === 'monster' ? 0 : t.kind === 'item' ? 1 : 2);
-  things.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
-    .forEach(({ t, i }) => out.push({ ref: refs[i], name: t.name, kind: t.kind }));
+  things.map((t, i) => ({ t, i })).filter(({ t }) => !t.dead).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
+    .forEach(({ t }) => out.push({ ref: refs.get(t) || null, name: t.name, kind: t.kind, ...(t.uid === target.uid && { locked: true }) }));
   const list = out.slice(0, ID_MAX).map((e, n) => ({ ...e, n }));
   const g = idVars[GREET];
   if (g && !g.id && (g.id = idOfName(g.name))) store.set('idvars.' + sid, idVars);      // learnt after the greeting
@@ -417,7 +441,10 @@ function idEntries() {
   return list;
 }
 function drawIds() {
-  const list = idEntries(), sig = JSON.stringify(list), box = $('idList');
+  const list = idEntries(), was = target.name;             // idEntries fills in ids learnt since, which the target may need
+  if (!target.update(room?.things || [])) { list.forEach(e => delete e.locked); sys(`${was}已經不在，解除鎖定。`); }
+  drawTarget();
+  const sig = JSON.stringify([list, target.ref]), box = $('idList');
   idRefs = Object.fromEntries(list.map(e => [e.n, e.ref]));
   box.hidden = !$('idToggle').checked;
   $('view').classList.toggle('ids', !box.hidden);         // the list gets its own column, the scene moves right
@@ -427,10 +454,10 @@ function drawIds() {
   if (sig === idSig) return; idSig = sig;
   // the proxy runs triggers, aliases and quick buttons: give it the same #0..#14
   const nums = list.filter(e => e.n < ID_MAX && e.ref);
-  post('/api/ids', { ids: Object.fromEntries(nums.map(e => [e.n, e.ref])), names: Object.fromEntries(nums.map(e => [e.n, e.name])) }).catch(() => {});
+  post('/api/ids', { ids: { ...Object.fromEntries(nums.map(e => [e.n, e.ref])), ...(target.ref && { t: target.ref }) }, names: Object.fromEntries(nums.map(e => [e.n, e.name])) }).catch(() => {});
   box.textContent = '';
   list.forEach(e => {
-    const n = e.n, row = document.createElement('div'); row.className = e.kind;
+    const n = e.n, row = document.createElement('div'); row.className = e.kind + (e.locked ? ' locked' : '');
     row.title = `${e.name}（${e.ref || '名稱未知，先查看四周'}）：點一下把 #${n} 填入指令列`;
     const b = document.createElement('b'); b.textContent = '#' + n;
     const s = document.createElement('span'); s.textContent = e.ref || '?';
@@ -441,7 +468,7 @@ function drawIds() {
   });
 }
 // "look #1" -> "look guard"; numbers not in the list (and #wait) are left alone
-function expandIds(text) { if (echoOff) return text; return text.replace(/#(\d{1,2})(?!\d)/g, (m, n) => idRefs[+n] || m); }
+function expandIds(text) { if (echoOff) return text; return fillTarget(text, target.ref).replace(/#(\d{1,2})(?!\d)/g, (m, n) => idRefs[+n] || m); }
 
 // ------------------------------------------------------------------ names -> ids, learnt from every "名字(Id)" the server prints
 // (room lists, score, who, ...). Shared by all account tabs in this browser, so one character's "score" teaches the others.
